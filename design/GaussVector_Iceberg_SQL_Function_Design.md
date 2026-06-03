@@ -47,11 +47,13 @@
 
 所有影响行为的外部信息必须通过参数传递，不依赖会话变量或隐藏配置。
 
-### 3.2 返回标量函数JSONB
+### 3.2 返回混合格式数据
+
+一方面从单一职责考虑，系统函数属于数据层不属于表示层，不应该对数据格式负责，虽然实现的是Iceberg REST API语义，如果按JSON、XML等特定协议格式返回数据，系统函数将失去通用性与可复用性；另一方面metadata.json字段数量非常多，嵌套层级庞大，很难以结构化关系数据完整地描述语义，因此做折中设计：
+  - 对于如list_tables、list_namespaces等列表接口，系统函数以Table格式返回。
+  - 对于如load_table、load_namespace等单对象接口，系统函数以JSONB格式返回。
 
 ### 3.3 错误抛出SQLSTATE
-
-函数定义中要声明可能抛出的SQLSTATE列表。
 
 Iceberg REST API错误响应格式标准：
 ```json
@@ -64,6 +66,16 @@ Iceberg REST API错误响应格式标准：
   }
 }
 ```
+其中code是标准http错误码，系统函数抛出SQLSTATE做映射:
+SQLSTATE	含义	映射 HTTP 状态
+P0001	资源不存在	404
+P0002	资源已存在	409
+P0003	无效参数	400
+P0004	权限不足	403
+P0009	内部服务器错误	500
+
+message、type、stack信息通过Message承载，异常信息必须保持与Iceberg REST API一致且完整。
+
 
 ## 4. 首期范围
 
