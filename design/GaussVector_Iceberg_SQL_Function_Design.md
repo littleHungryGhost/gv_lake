@@ -106,7 +106,6 @@ message、type、stack信息通过Message承载，异常信息必须保持与Ice
 | SQLSTATE | HTTP 状态码 | 语义 |
 |----------|---------|------|
 | `P0001` | 400 | 请求参数无效、格式错误或校验失败 |
-| `P0002` | 403 | 未认证或无权限 |
 | `P0003` | 404 | 指定的 Namespace 不存在 |
 | `P0005` | 409 | Namespace 或 Table 已存在 |
 | `P0009` | 500 | 提交状态未知（服务端内部错误） |
@@ -170,7 +169,7 @@ $$
 
 类型：`JSONB`，对齐 Iceberg REST API `LoadTableResult`：
 
-```json
+​```json
 {
   "metadata-location": "s3://bucket/warehouse/accounting/tax/metadata/v1.metadata.json",
   "metadata": {
@@ -267,21 +266,21 @@ $$;
 COMMENT ON FUNCTION create_namespace(TEXT, JSONB) IS
 $$
 ## create_namespace — 创建 Namespace
-
+```
 对应 REST API：`POST /v1/{prefix}/namespaces`
 
-### 功能描述
+#### 功能描述
 
 创建一个 Namespace，可选附带一组属性键值对。服务端可能会自动附加属性（如 `last_modified_time` 等）。实现方可以不支持 Namespace 属性。
 
-### 参数说明
+#### 参数说明
 
 | 参数 | 类型 | 必填 | 默认值 | 语义 |
 |------|------|------|--------|------|
 | `p_namespace` | `TEXT` | 是 | — | Namespace 标识符（单段，不可为空字符串） |
 | `p_properties` | `JSONB` | 否 | `NULL` | Namespace 属性键值对，为 `NULL` 等价于空对象 `{}` |
 
-### 返回值
+#### 返回值
 
 类型：`JSONB`，对齐 Iceberg REST API `CreateNamespaceResponse`：
 
@@ -292,50 +291,30 @@ $$
 }
 ```
 
-### 异常处理
+#### 异常处理
 
-| SQLSTATE | HTTP | 异常类型 | 说明 |
-|----------|------|---------|------|
-| `P0001` | 400 | `BadRequestException` | `p_namespace` 为 `NULL` 或空字符串，或 `p_properties` 格式非法 |
-| `P0002` | 401/403 | `NotAuthorizedException` | 认证失败或无权操作 |
-| `P0005` | 409 | `AlreadyExistsException` | 指定的 Namespace 已存在 |
-| `P0009` | 501 | `NotImplementedException` | 功能尚未实现 |
+| SQLSTATE | HTTP | 说明 |
+|----------|------|------|
+| `P0001` | 400 | `p_namespace` 为 `NULL` 或空字符串，或 `p_properties` 格式非法 |
+| `P0005` | 409 | 指定的 Namespace 已存在 |
+| `P0009` | 501 | 功能尚未实现 |
 
-MESSAGE 格式：
-
-```json
-{"type": "AlreadyExistsException", "message": "The given namespace already exists", "stack": []}
-```
-
-RAISE 示例：
-
-```sql
--- Namespace 已存在
-RAISE EXCEPTION '{"type":"AlreadyExistsException","message":"The given namespace already exists","stack":[]}'
-    USING ERRCODE = 'P0005';
-
--- 参数校验失败
-RAISE EXCEPTION '{"type":"BadRequestException","message":"p_namespace must not be NULL or empty","stack":[]}'
-    USING ERRCODE = 'P0001';
-```
-
-### 注意事项
+#### 注意事项
 
 1. **一级 Namespace 限制**：仅支持单段标识符（如 `"accounting"`），不支持多段 Namespace。
 2. **属性可选**：如果服务端实现不支持 Namespace 属性，`p_properties` 传入的值可能被忽略，但不应报错。
 3. **幂等性**：可通过设置 `Idempotency-Key` 确保安全重试。
-$$;
 
 ---
 
-### 6.2 list_namespaces_by_page
+### 6.2 list_namespaces
 
 ```sql
-CREATE OR REPLACE FUNCTION list_namespaces_by_page(
+CREATE OR REPLACE FUNCTION list_namespaces(
     p_parent     TEXT    DEFAULT NULL,
     p_page_size  INTEGER DEFAULT 1000,
-    p_page_token TEXT    DEFAULT NULL
-) RETURNS TABLE(namespace TEXT, next_page_token TEXT)
+    p_page_token INTEGER DEFAULT 0
+) RETURNS JSONB
 LANGUAGE plpgsql STABLE STRICT SET search_path = ''
 AS $$
 BEGIN
@@ -343,75 +322,65 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION list_namespaces_by_page(TEXT, INTEGER, TEXT) IS
+COMMENT ON FUNCTION list_namespaces(TEXT, INTEGER, INTEGER) IS
 $$
-## list_namespaces_by_page — 分页列出 Namespace
+```
 
 对应 REST API：`GET /v1/{prefix}/namespaces?parent=&pageToken=&pageSize=`
 
-### 功能描述
+#### 功能描述
 
 列出指定父级 Namespace 下的所有一级子 Namespace，支持分页。若 `p_parent` 为 `NULL`，则列出所有顶层 Namespace。
 
-### 参数说明
+#### 参数说明
 
 | 参数 | 类型 | 必填 | 默认值 | 语义 |
 |------|------|------|--------|------|
-| `p_parent` | `TEXT` | 否 | `NULL` | 父级 Namespace 标识符；为 `NULL` 或空字符串时返回顶层 Namespace 列表 |
+| `p_parent` | `TEXT` | 否 | `NULL` | 父级 Namespace 标识符；为 `NULL` 或空字符串时返回顶层 Namespace 列表。 |
 | `p_page_size` | `INTEGER` | 否 | `1000` | 每页返回的最大结果数（最小值 1） |
-| `p_page_token` | `TEXT` | 否 | `NULL` | 分页游标令牌；首页调用传 `NULL`，后续传上一页返回的 `next_page_token` |
+| `p_page_token` | `INTEGER` | 否 | `0` | 当前分页的偏移量 |
 
-### 返回值
+#### 返回值
 
-类型：`TABLE(namespace TEXT, next_page_token TEXT)`，对齐 Iceberg REST API `ListNamespacesResponse`：
+类型：`TABLE(namespace TEXT, next_page_token INTEGER)`，对齐 Iceberg REST API `ListNamespacesResponse`：
 
 | 列名 | 类型 | 语义 |
 |------|------|------|
-| `namespace` | `TEXT` | 子 Namespace 标识符（单段字符串形式，非数组） |
-| `next_page_token` | `TEXT` | 下一页分页令牌；为 `NULL` 时表示已到最后一页 |
+| `namespace` | `TEXT` | 子 Namespace 标识符 |
+| `next_page_token` | `INTEGER` | 下一页分页令牌；每行值相同，读第一行即可决定是否翻页；为 `NULL` 时表示已到最后一页 |
 
 返回值示例：
 
 ```
   namespace   | next_page_token
 --------------+-----------------
- accounting   | eyJvZmZzZXQ...
- tax          | eyJvZmZzZXQ...
- hr           | eyJvZmZzZXQ...
+ accounting   | 10
+ tax          | 10
+ hr           | 10
 (3 rows)
 ```
 
-### 异常处理
+最后一页示例：
 
-| SQLSTATE | HTTP | 异常类型 | 说明 |
-|----------|------|---------|------|
-| `P0001` | 400 | `BadRequestException` | `p_page_size` 小于 1，或 `p_page_token` 格式无效 |
-| `P0002` | 401/403 | `NotAuthorizedException` | 认证失败或无权操作 |
-| `P0003` | 404 | `NoSuchNamespaceException` | `p_parent` 指定的父级 Namespace 不存在 |
-| `P0009` | 501 | `NotImplementedException` | 功能尚未实现 |
-
-MESSAGE 格式：
-
-```json
-{"type": "NoSuchNamespaceException", "message": "The given namespace does not exist", "stack": []}
+```
+  namespace   | next_page_token
+--------------+-----------------
+ audit        | NULL
+(1 row)
 ```
 
-RAISE 示例：
+#### 异常处理
 
-```sql
--- 父级 Namespace 不存在
-RAISE EXCEPTION '{"type":"NoSuchNamespaceException","message":"The given namespace does not exist","stack":[]}'
-    USING ERRCODE = 'P0003';
+| SQLSTATE | HTTP | 说明 |
+|----------|------|------|
+| `P0001` | 400 | `p_page_size` 小于 1，或 `p_page_token` 格式无效 |
+| `P0003` | 404 | `p_parent` 指定的父级 Namespace 不存在 |
+| `P0009` | 501 | 功能尚未实现 |
 
--- page_size 无效
-RAISE EXCEPTION '{"type":"BadRequestException","message":"p_page_size must be >= 1","stack":[]}'
-    USING ERRCODE = 'P0001';
-```
-
-### 注意事项
+#### 注意事项
 
 1. **查询类函数标记 STABLE**：此函数为只读查询，允许优化器做语句级缓存。
-2. **分页语义**：`p_page_token` 为 `NULL` 时返回第一页；后续使用返回的 `next_page_token` 继续翻页；最后一页的 `next_page_token` 为 `NULL`。
+2. **分页语义**：`p_page_token` 为 `0`或NULL 时返回第一页；后续使用返回的 `next_page_token` 继续翻页；最后一页的 `next_page_token` 为 `NULL`。
 3. **一级 Namespace 限制**：`p_parent` 仅支持单段值或 `NULL`；若传入多段值（如 `"accounting.tax"`），将抛出 `P0001`。
 4. **无分页支持的实现**：若服务端不支持分页，可忽略 `p_page_size` 和 `p_page_token` 参数，一次性返回全部结果，此时 `next_page_token` 始终为 `NULL`。
 $$;
@@ -433,21 +402,20 @@ $$;
 
 COMMENT ON FUNCTION load_namespace(TEXT) IS
 $$
-## load_namespace — 加载 Namespace 元数据
-
+```
 对应 REST API：`GET /v1/{prefix}/namespaces/{namespace}`
 
-### 功能描述
+#### 功能描述
 
 返回指定 Namespace 的所有已存储元数据属性。
 
-### 参数说明
+#### 参数说明
 
 | 参数 | 类型 | 必填 | 默认值 | 语义 |
 |------|------|------|--------|------|
 | `p_namespace` | `TEXT` | 是 | — | Namespace 标识符（不可为空字符串） |
 
-### 返回值
+#### 返回值
 
 类型：`JSONB`，对齐 Iceberg REST API `GetNamespaceResponse`：
 
@@ -468,23 +436,8 @@ $$
 | SQLSTATE | HTTP | 异常类型 | 说明 |
 |----------|------|---------|------|
 | `P0001` | 400 | `BadRequestException` | `p_namespace` 为 `NULL` 或空字符串 |
-| `P0002` | 401/403 | `NotAuthorizedException` | 认证失败或无权操作 |
 | `P0003` | 404 | `NoSuchNamespaceException` | 指定的 Namespace 不存在 |
 | `P0009` | 501 | `NotImplementedException` | 功能尚未实现 |
-
-MESSAGE 格式：
-
-```json
-{"type": "NoSuchNamespaceException", "message": "The given namespace does not exist", "stack": []}
-```
-
-RAISE 示例：
-
-```sql
--- Namespace 不存在
-RAISE EXCEPTION '{"type":"NoSuchNamespaceException","message":"The given namespace does not exist","stack":[]}'
-    USING ERRCODE = 'P0003';
-```
 
 ### 注意事项
 
@@ -509,51 +462,33 @@ $$;
 
 COMMENT ON FUNCTION drop_namespace(TEXT) IS
 $$
-## drop_namespace — 删除 Namespace
+```
 
 对应 REST API：`DELETE /v1/{prefix}/namespaces/{namespace}`
 
-### 功能描述
+#### 功能描述
 
 从 Catalog 中删除指定 Namespace。**Namespace 必须为空**（即其下不存在任何 Table），否则操作失败。
 
-### 参数说明
+#### 参数说明
 
 | 参数 | 类型 | 必填 | 默认值 | 语义 |
 |------|------|------|--------|------|
 | `p_namespace` | `TEXT` | 是 | — | Namespace 标识符（不可为空字符串） |
 
-### 返回值
+#### 返回值
 
 类型：`BOOLEAN`。成功删除返回 `TRUE`。
 
-### 异常处理
+#### 异常处理
 
 | SQLSTATE | HTTP | 异常类型 | 说明 |
 |----------|------|---------|------|
 | `P0001` | 400 | `BadRequestException` | `p_namespace` 为 `NULL` 或空字符串 |
-| `P0002` | 401/403 | `NotAuthorizedException` | 认证失败或无权操作 |
 | `P0003` | 404 | `NoSuchNamespaceException` | 指定的 Namespace 不存在 |
 | `P0006` | 409 | `NamespaceNotEmptyException` | Namespace 非空，其下仍有 Table |
 | `P0009` | 501 | `NotImplementedException` | 功能尚未实现 |
 
-MESSAGE 格式：
-
-```json
-{"type": "NamespaceNotEmptyException", "message": "The given namespace is not empty", "stack": []}
-```
-
-RAISE 示例：
-
-```sql
--- Namespace 不存在
-RAISE EXCEPTION '{"type":"NoSuchNamespaceException","message":"The given namespace does not exist","stack":[]}'
-    USING ERRCODE = 'P0003';
-
--- Namespace 非空
-RAISE EXCEPTION '{"type":"NamespaceNotEmptyException","message":"The given namespace is not empty","stack":[]}'
-    USING ERRCODE = 'P0006';
-```
 
 ### 注意事项
 
@@ -579,54 +514,37 @@ $$;
 
 COMMENT ON FUNCTION is_namespace_existed(TEXT) IS
 $$
-## is_namespace_existed — 检查 Namespace 是否存在
-
+```
 对应 REST API：`HEAD /v1/{prefix}/namespaces/{namespace}`
 
-### 功能描述
+#### 功能描述
 
 检查指定 Namespace 是否存在于 Catalog 中。不返回响应体内容。
 
-### 参数说明
+#### 参数说明
 
 | 参数 | 类型 | 必填 | 默认值 | 语义 |
 |------|------|------|--------|------|
 | `p_namespace` | `TEXT` | 是 | — | Namespace 标识符（不可为空字符串） |
 
-### 返回值
+#### 返回值
 
 类型：`BOOLEAN`。
 - `TRUE`：Namespace 存在。
 - `FALSE`：Namespace 不存在（不抛异常，直接返回 `FALSE`）。
 
-### 异常处理
+#### 异常处理
 
-| SQLSTATE | HTTP | 异常类型 | 说明 |
-|----------|------|---------|------|
-| `P0001` | 400 | `BadRequestException` | `p_namespace` 为 `NULL` 或空字符串 |
-| `P0002` | 401/403 | `NotAuthorizedException` | 认证失败或无权操作 |
-| `P0009` | 501 | `NotImplementedException` | 功能尚未实现 |
-
-MESSAGE 格式：
-
-```json
-{"type": "BadRequestException", "message": "p_namespace must not be NULL or empty", "stack": []}
-```
-
-RAISE 示例：
-
-```sql
--- 参数校验失败
-RAISE EXCEPTION '{"type":"BadRequestException","message":"p_namespace must not be NULL or empty","stack":[]}'
-    USING ERRCODE = 'P0001';
-```
+| SQLSTATE | HTTP | 说明 |
+|----------|------|------|
+| `P0001` | 400 | `p_namespace` 为 `NULL` 或空字符串 |
+| `P0009` | 501 | 功能尚未实现 |
 
 ### 注意事项
 
 1. **查询类函数标记 STABLE**：此函数为只读查询。
 2. **不抛 NoSuchNamespaceException**：此函数设计为"检查"语义，不存在时返回 `FALSE` 而非抛异常；仅在参数错误或权限问题时才抛异常。
 3. **轻量操作**：对应 HTTP `HEAD` 方法，无需传输响应体；实现应使用低成本的存在性检查（如仅查元数据缓存）。
-$$;
 
 ---
 
@@ -665,7 +583,7 @@ $$
 
 类型：`JSONB`，对齐 Iceberg REST API `LoadTableResult`：
 
-```json
+​```json
 {
   "metadata-location": "s3://bucket/warehouse/accounting/tax/metadata/v10.metadata.json",
   "metadata": {
@@ -794,7 +712,7 @@ $$
 
 MESSAGE 格式：
 
-```json
+​```json
 {"type": "NoSuchNamespaceException", "message": "The given namespace does not exist", "stack": []}
 ```
 
@@ -864,7 +782,7 @@ $$
 
 MESSAGE 格式：
 
-```json
+​```json
 {"type": "NoSuchTableException", "message": "The given table does not exist", "stack": []}
 ```
 
@@ -929,7 +847,7 @@ $$
 
 `p_requirements` 是一个 JSON 数组，每项为一个 requirement 对象，通过 `type` 字段区分类型：
 
-```json
+​```json
 [
   { "type": "assert-ref-snapshot-id",   "ref": "main", "snapshot-id": 3051729675574597000 },
   { "type": "assert-current-schema-id", "current-schema-id": 1 },
@@ -1112,7 +1030,7 @@ $$
 
 MESSAGE 格式：
 
-```json
+​```json
 {"type": "BadRequestException", "message": "Unsupported type: fixed(16) is not supported", "stack": []}
 ```
 
@@ -1194,7 +1112,7 @@ $$
 
 MESSAGE 格式：
 
-```json
+​```json
 {"type": "NoSuchTableException", "message": "The given table does not exist", "stack": []}
 ```
 
@@ -1270,7 +1188,7 @@ $$
 
 MESSAGE 格式：
 
-```json
+​```json
 {"type": "BadRequestException", "message": "p_table must not be NULL or empty", "stack": []}
 ```
 
