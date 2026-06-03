@@ -84,13 +84,13 @@ message、type、stack信息通过Message承载，异常信息必须保持与Ice
 | 函数名 | 对应 REST API | HTTP 方法 | 功能 |
 |--------|--------------|-----------|------|
 | `create_namespace` | `/v1/{prefix}/namespaces` | POST | 创建命名空间 |
-| `list_namespaces_by_page` | `/v1/{prefix}/namespaces` | GET | 分页列出命名空间 |
+| `list_namespaces` | `/v1/{prefix}/namespaces` | GET | 分页列出命名空间 |
 | `load_namespace` | `/v1/{prefix}/namespaces/{namespace}` | GET | 加载命名空间元数据 |
 | `drop_namespace` | `/v1/{prefix}/namespaces/{namespace}` | DELETE | 删除命名空间（须为空） |
 | `is_namespace_existed` | `/v1/{prefix}/namespaces/{namespace}` | HEAD | 检查命名空间是否存在 |
 | `create_table` | `/v1/{prefix}/namespaces/{namespace}/tables` | POST | 创建表 |
 | `load_table` | `/v1/{prefix}/namespaces/{namespace}/tables/{table}` | GET | 加载表元数据 |
-| `list_tables_by_page` | `/v1/{prefix}/namespaces/{namespace}/tables` | GET | 分页列出命名空间下的表 |
+| `list_tables` | `/v1/{prefix}/namespaces/{namespace}/tables` | GET | 分页列出命名空间下的表 |
 | `drop_table` | `/v1/{prefix}/namespaces/{namespace}/tables/{table}` | DELETE | 删除表 |
 | `commit_table` | `/v1/{prefix}/namespaces/{namespace}/tables/{table}` | POST | 提交表变更（乐观锁） |
 | `add_column` | 便捷函数（封装 `commit_table`） | — | 为表添加列 |
@@ -103,17 +103,13 @@ message、type、stack信息通过Message承载，异常信息必须保持与Ice
 
 系统函数统一使用以下 `P0001`~`P0009` 自定义 SQLSTATE，对齐 Iceberg REST API 错误模型：
 
-| SQLSTATE | ERRCODE | HTTP 状态码 | Iceberg 异常类型 | 语义 |
+| SQLSTATE | HTTP 状态码 | 语义 |
 |----------|---------|------------|-----------------|------|
-| `P0001` | `P0001` | 400 | `BadRequestException` | 请求参数无效、格式错误或校验失败 |
-| `P0002` | `P0002` | 401/403 | `NotAuthorizedException` / `ForbiddenException` | 未认证或无权限 |
-| `P0003` | `P0003` | 404 | `NoSuchNamespaceException` | 指定的 Namespace 不存在 |
-| `P0004` | `P0004` | 404 | `NoSuchTableException` | 指定的 Table 不存在 |
-| `P0005` | `P0005` | 409 | `AlreadyExistsException` | Namespace 或 Table 已存在 |
-| `P0006` | `P0006` | 409 | `NamespaceNotEmptyException` | Namespace 非空，无法删除 |
-| `P0007` | `P0007` | 409 | `CommitFailedException` | 提交冲突（乐观锁要求未满足） |
-| `P0008` | `P0008` | 500 | `CommitStateUnknownException` | 提交状态未知（服务端内部错误） |
-| `P0009` | `P0009` | 501 | `NotImplementedException` | 功能尚未实现 |
+| `P0001` | 400 | 请求参数无效、格式错误或校验失败 |
+| `P0002` | 403 | 未认证或无权限 |
+| `P0003` | 404 | 指定的 Namespace 不存在 |
+| `P0005` | 409 | Namespace 或 Table 已存在 |
+| `P0009` | 500 | 提交状态未知（服务端内部错误） |
 
 所有 RAISE 异常的 MESSAGE 格式遵循 Iceberg REST API 错误响应：
 
